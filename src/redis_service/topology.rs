@@ -124,7 +124,7 @@ pub(super) async fn build_resolved_shard(
     shard: &ResolvedShard,
     options: &RedisServiceOptions,
     previous: Option<&RedisTopology>,
-) -> RedisResult<(RedisShard, HashMap<NodeKey, Node<RedisProtocol>>)> {
+) -> RedisResult<(RedisShard, HashMap<NodeKey, EndpointNode>)> {
     let (master, slaves) = tokio::try_join!(
         build_replicas(
             std::slice::from_ref(&shard.master),
@@ -161,7 +161,7 @@ pub(super) async fn build_replicas(
     readonly: bool,
 ) -> RedisResult<(
     ReplicaSet<RedisReplica>,
-    HashMap<NodeKey, Node<RedisProtocol>>,
+    HashMap<NodeKey, EndpointNode>,
     ReplicaSet<RedisReplica>,
 )> {
     let mut endpoints = HashSet::new();
@@ -201,23 +201,15 @@ pub(super) async fn build_replicas(
             let node = if let Some(node) = previous.and_then(|topology| topology.nodes.get(&key)) {
                 node.clone()
             } else {
-                let protocol = RedisProtocol::new(resolved.config.auth.clone(), resolved.config.db);
                 let node_options = NodeOptions {
                     request_timeout,
                     connect_timeout: options.connect_timeout,
                     ..NodeOptions::default()
                 };
-                #[cfg(feature = "metrics")]
-                let node = Node::new_observed(
-                    address,
-                    protocol,
-                    node_options,
-                    Arc::new(crate::profile_metrics::ConnectionObserver::new(
-                        &connection_labels,
-                    )),
-                );
-                #[cfg(not(feature = "metrics"))]
-                let node = Node::new(address, protocol, node_options);
+                #[cfg(feature = "replay")]
+                let node = EndpointNode::new(key.clone(), node_options);
+                #[cfg(not(feature = "replay"))]
+                let node = key.connect(node_options, key.connection_metric());
                 node.map_err(map_net_error)?
             };
             node_cache.insert(key, node.clone());
@@ -240,6 +232,29 @@ pub(super) async fn build_replicas(
     let replicas =
         ReplicaSet::with_options(nodes, options.replica_balance).map_err(map_net_error)?;
     Ok((replicas, node_cache, read_replicas))
+}
+
+impl NodeKey {
+    pub(super) fn connection_metric(&self) -> Option<Arc<dyn brz_net::NodeConnectionObserver>> {
+        #[cfg(feature = "metrics")]
+        return Some(Arc::new(crate::profile_metrics::ConnectionObserver::new(
+            &self.metric_labels,
+        )));
+        #[cfg(not(feature = "metrics"))]
+        None
+    }
+
+    pub(super) fn connect(
+        &self,
+        options: NodeOptions,
+        observer: Option<Arc<dyn brz_net::NodeConnectionObserver>>,
+    ) -> brz_net::Result<Node<RedisProtocol>> {
+        let protocol = RedisProtocol::new(self.auth.clone(), self.db);
+        match observer {
+            Some(observer) => Node::new_observed(self.endpoint, protocol, options, observer),
+            None => Node::new(self.endpoint, protocol, options),
+        }
+    }
 }
 
 pub(super) async fn wait_until_connected(

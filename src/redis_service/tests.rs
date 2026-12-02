@@ -820,6 +820,7 @@ async fn sharded_routes_before_selecting_each_groups_slaves() {
 }
 }
 
+#[cfg(not(feature = "replay"))]
 runtime_test! {
 async fn concurrent_reads_share_one_physical_slave_connection() {
     let master = FakeRedis::start("master").await;

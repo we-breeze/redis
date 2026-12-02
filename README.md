@@ -95,6 +95,21 @@ Changing the configured algorithm, shard order, or shard count can change key
 placement. The library does not provide distributed locks, cache policies, or
 other application-level abstractions.
 
+## Replay builds
+
+Enable the Cargo feature `replay` in the verification build. Overlapping
+operations on one endpoint borrow independently writable Redis sessions, so a
+held response on one socket does not hold up another caller. The SDK opens an
+additional socket on demand and reuses it after its replies have been read.
+Each endpoint role starts with one connection and can grow to 256 concurrent
+sessions. Every connection performs the configured authentication and database
+selection, including after reconnect.
+
+A finite pipeline uses one socket for all of its commands. Raw session controls
+such as `SELECT`, `WATCH`, `MULTI` and `CLIENT` bind subsequent calls for that
+endpoint role to the original socket. Channel subscriptions retain their
+dedicated connections.
+
 ## Channel subscriptions
 
 `RedisService::subscribe` opens a dedicated `brz-net` session to the same master

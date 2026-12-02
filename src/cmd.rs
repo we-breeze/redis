@@ -1,6 +1,7 @@
 //! The [`Cmd`] command builder.
 
 use crate::error::RedisResult;
+use crate::net_transport::{RedisRequest, RedisResponseKind};
 use crate::to_args::ToRedisArgs;
 use crate::{EncodeRedisArg, EncodeRedisArgs, ErrorKind, RedisArgSink, RedisArgsSink, RedisError};
 use bytes::BufMut;
@@ -51,6 +52,21 @@ pub fn cmd(name: &str) -> Cmd {
 }
 
 impl Cmd {
+    pub(crate) fn to_request(
+        &self,
+        arena: &brz_net::EphemeralBytesArena,
+        response: RedisResponseKind,
+    ) -> RedisRequest {
+        let request = RedisRequest::encode(arena, self, response);
+        #[cfg(feature = "replay")]
+        let request = {
+            let mut request = request;
+            request.pins_connection = self.pins_connection();
+            request
+        };
+        request
+    }
+
     #[cfg(feature = "slow-log")]
     pub(crate) fn slow_log_detail(&self) -> String {
         const MAX_DETAIL_BYTES: usize = 2 * 1024;

@@ -33,6 +33,8 @@ default = []
 metrics = ["dep:brz-metrics"]
 # Integration tests that require a live redis-server are gated behind this.
 integration-tests = []
+# Give overlapping Replay operations independent FIFO sockets.
+replay = []
 slow-log = []
 
 # Deployment-specific benchmark tooling has its own workspace.

@@ -295,7 +295,9 @@ impl RedisPipe {
         self.commands
             .into_iter()
             .map(|entry| {
-                RedisRequest::encode(arena, &entry.command, entry.response)
+                entry
+                    .command
+                    .to_request(arena, entry.response)
                     .with_readonly(entry.command.is_readonly())
             })
             .collect()

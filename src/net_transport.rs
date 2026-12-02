@@ -85,6 +85,10 @@ fn unexpected_reply(expected: &str, actual: &RedisResponse) -> RedisError {
 
 /// One complete RESP request in its final socket-write storage.
 pub(crate) struct RedisRequest {
+    #[cfg(feature = "replay")]
+    pub(crate) pins_connection: bool,
+    #[cfg(feature = "replay")]
+    pub(crate) wire_lease: Option<std::sync::Arc<()>>,
     frame: RedisResult<EphemeralBytes>,
     response: RedisResponseKind,
     #[cfg(feature = "metrics")]
@@ -107,6 +111,10 @@ impl RedisRequest {
             readonly: false,
             #[cfg(feature = "metrics")]
             profile_attempt: None,
+            #[cfg(feature = "replay")]
+            pins_connection: false,
+            #[cfg(feature = "replay")]
+            wire_lease: None,
             frame: encode_frame(arena, arguments),
             response,
         }
@@ -219,6 +227,8 @@ fn write_usize(value: usize, destination: &mut EphemeralBytesMut) {
 }
 
 struct PendingResponse {
+    #[cfg(feature = "replay")]
+    _wire_lease: Option<std::sync::Arc<()>>,
     kind: RedisResponseKind,
     #[cfg(feature = "metrics")]
     attempt: Option<crate::profile_metrics::ProfileAttempt>,
@@ -288,6 +298,11 @@ impl SessionProtocol for RedisProtocol {
         self.responses.clear();
     }
 
+    #[cfg(feature = "replay")]
+    fn disconnected(&mut self, _error: &SessionError<RedisError>) {
+        self.responses.clear();
+    }
+
     fn begin_handshake(&mut self, destination: &mut BytesMut) -> RedisResult<HandshakeStatus> {
         if let Some(auth) = self.auth.as_deref() {
             let mut command = cmd("AUTH");
@@ -337,6 +352,8 @@ impl SessionProtocol for RedisProtocol {
     ) -> RedisResult<EphemeralBytes> {
         let frame = request.frame?;
         self.responses.push_back(PendingResponse {
+            #[cfg(feature = "replay")]
+            _wire_lease: request.wire_lease,
             kind: request.response,
             #[cfg(feature = "metrics")]
             attempt: request.profile_attempt,

@@ -28,6 +28,8 @@ use crate::{
 };
 use crate::{RedisConfig, RedisConfigProvider};
 
+#[cfg(feature = "replay")]
+mod replay;
 mod subscriptions;
 mod topology;
 use topology::{build_dns_sources, build_topology, map_net_error, validate_options};
@@ -73,16 +75,23 @@ pub use options::RedisServiceOptions;
 
 type RedisNodeResult = Result<RedisResponse, SessionError<RedisError>>;
 
+#[cfg(not(feature = "replay"))]
+type EndpointNode = Node<RedisProtocol>;
+#[cfg(not(feature = "replay"))]
+type EndpointResponse = ResponseFuture<RedisNodeResult>;
+#[cfg(feature = "replay")]
+use replay::{EndpointNode, EndpointResponse};
+
 #[cfg(feature = "metrics")]
-type RedisNodeResponseFuture = ProfiledResponseFuture<ResponseFuture<RedisNodeResult>>;
+type RedisNodeResponseFuture = ProfiledResponseFuture<EndpointResponse>;
 #[cfg(not(feature = "metrics"))]
-type RedisNodeResponseFuture = ResponseFuture<RedisNodeResult>;
+type RedisNodeResponseFuture = EndpointResponse;
 
 /// One physical Redis session plus the logical endpoint state shared by all
 /// addresses resolved from the same configured `host:port`.
 #[derive(Clone)]
 pub(crate) struct RedisReplica {
-    node: Node<RedisProtocol>,
+    node: EndpointNode,
     readonly: bool,
     #[cfg(feature = "metrics")]
     profile_metric: EndpointProfileMetric,
@@ -90,11 +99,7 @@ pub(crate) struct RedisReplica {
 
 impl RedisReplica {
     #[cfg(feature = "metrics")]
-    fn new(
-        node: Node<RedisProtocol>,
-        profile_metric: EndpointProfileMetric,
-        readonly: bool,
-    ) -> Self {
+    fn new(node: EndpointNode, profile_metric: EndpointProfileMetric, readonly: bool) -> Self {
         Self {
             node,
             profile_metric,
@@ -103,7 +108,7 @@ impl RedisReplica {
     }
 
     #[cfg(not(feature = "metrics"))]
-    fn new(node: Node<RedisProtocol>, readonly: bool) -> Self {
+    fn new(node: EndpointNode, readonly: bool) -> Self {
         Self { node, readonly }
     }
 
@@ -204,7 +209,7 @@ pub(crate) struct RedisTopology {
     shards: Sharded<RedisShard, RedisRouter>,
     dns_sources: Arc<RedisDnsSources>,
     resolved: ResolvedTopology,
-    nodes: HashMap<NodeKey, Node<RedisProtocol>>,
+    nodes: HashMap<NodeKey, EndpointNode>,
 }
 
 struct RedisServiceInner {
@@ -732,7 +737,7 @@ impl Redis for RedisService {
         let detail = "";
         let value = self
             .execute(key, readonly, detail, |arena| {
-                RedisRequest::encode(arena, &command, RedisResponseKind::Value)
+                command.to_request(arena, RedisResponseKind::Value)
             })
             .await?
             .into_value()?;
