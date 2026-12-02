@@ -138,7 +138,7 @@ impl EndpointNode {
         if wire.node.is_connected() {
             return wire.node.request(request).map(Either::Left);
         }
-        if wire.node.stats().successful_connections != 0 {
+        if wire.node.stats().disconnects != 0 {
             return Err(SessionError::Unavailable);
         }
         let options = self.0.options;
@@ -167,7 +167,7 @@ impl EndpointNode {
                 .map(Either::Left)
                 .collect());
         }
-        if wire.node.stats().successful_connections != 0 {
+        if wire.node.stats().disconnects != 0 {
             return Err(SessionError::Unavailable);
         }
         let options = self.0.options;
