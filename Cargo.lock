@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "brz-redis"
-version = "0.0.19"
+version = "0.0.20"
 dependencies = [
  "arc-swap",
  "brz-metrics",
