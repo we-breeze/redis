@@ -356,6 +356,12 @@ pub struct RequestRedis<'a> {
     context: &'a Context,
 }
 
+impl<'a> brz_ctx::ContextBinding<'a, RedisService> for RequestRedis<'a> {
+    fn bind(service: &'a RedisService, context: &'a Context) -> Self {
+        service.with_ctx(context)
+    }
+}
+
 trait RedisScope: Send + Sync {
     fn service(&self) -> &RedisService;
     fn context(&self) -> Cow<'_, Context>;
