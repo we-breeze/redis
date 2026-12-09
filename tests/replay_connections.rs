@@ -1,4 +1,4 @@
-#![cfg(feature = "replay")]
+#![cfg(brz_replay_enabled)]
 
 #[path = "support/runtime.rs"]
 mod runtime;
@@ -134,10 +134,7 @@ fn get(redis: &RedisService, key: &'static str) -> tokio::task::JoinHandle<Strin
     tokio::spawn(async move {
         let mut request = cmd("GET");
         request.arg(key);
-        redis
-            .command::<String>(&brz_ctx::Context::default(), request)
-            .await
-            .unwrap()
+        redis.command::<String>(request).await.unwrap()
     })
 }
 
@@ -146,7 +143,7 @@ async fn blocked_command_allows_an_independent_reply_and_cancellation_keeps_the_
     let (mut server, redis) = Server::start().await;
     let client = redis.clone();
     let blocked = tokio::spawn(async move {
-        client.evalsha::<_, _, _, i64>(&brz_ctx::Context::default(), "digest", ["a"], ["token"]).await
+        client.evalsha::<_, _, _, i64>("digest", ["a"], ["token"]).await
     });
     let first = server.next("EVALSHA").await;
     let second = get(&redis, "b");
@@ -182,7 +179,7 @@ async fn pipeline_is_sent_on_one_available_wire_before_any_reply_is_read() {
     let held = server.next("GET").await;
     let mut batch = pipe();
     batch.set("a", "one").unwrap().set("b", "two").unwrap();
-    let mut result = redis.pipe(&brz_ctx::Context::default(), batch).await.unwrap();
+    let mut result = redis.pipe(batch).await.unwrap();
     let first = server.next("SET").await;
     let second = server.next("SET").await;
     assert_eq!(first.args[1], "a");
@@ -203,7 +200,7 @@ runtime_test! {
 async fn connection_scoped_commands_and_following_operations_stay_on_the_same_wire() {
     let (mut server, redis) = Server::start().await;
     let client = redis.clone();
-    let begin = tokio::spawn(async move { client.command::<String>(&brz_ctx::Context::default(), cmd("MULTI")).await.unwrap() });
+    let begin = tokio::spawn(async move { client.command::<String>(cmd("MULTI")).await.unwrap() });
     let multi = server.next("MULTI").await;
     let first = get(&redis, "first");
     let a = server.next("GET").await;

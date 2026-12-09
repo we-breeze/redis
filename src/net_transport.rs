@@ -87,9 +87,9 @@ fn unexpected_reply(expected: &str, actual: &RedisResponse) -> RedisError {
 
 /// One complete RESP request in its final socket-write storage.
 pub(crate) struct RedisRequest {
-    #[cfg(feature = "replay")]
+    #[cfg(brz_replay_enabled)]
     pub(crate) pins_connection: bool,
-    #[cfg(feature = "replay")]
+    #[cfg(brz_replay_enabled)]
     pub(crate) wire_lease: Option<std::sync::Arc<()>>,
     frame: RedisResult<EphemeralBytes>,
     response: RedisResponseKind,
@@ -126,9 +126,9 @@ impl RedisRequest {
             readonly: false,
             #[cfg(feature = "metrics")]
             profile_attempt: None,
-            #[cfg(feature = "replay")]
+            #[cfg(brz_replay_enabled)]
             pins_connection: false,
-            #[cfg(feature = "replay")]
+            #[cfg(brz_replay_enabled)]
             wire_lease: None,
             frame: encode_frame(arena, arguments, prefix),
             response,
@@ -206,11 +206,11 @@ impl RedisArgsSink for FrameArgs<'_> {
 }
 
 pub(crate) fn observation_prefix(_ctx: &Context) -> Vec<u8> {
-    #[cfg(feature = "replay-observation")]
+    #[cfg(brz_replay_enabled)]
     return brz_replay::context::Operation::new(_ctx)
         .map(|operation| operation.redis_prefix())
         .unwrap_or_default();
-    #[cfg(not(feature = "replay-observation"))]
+    #[cfg(not(brz_replay_enabled))]
     Vec::new()
 }
 
@@ -254,7 +254,7 @@ fn write_usize(value: usize, destination: &mut EphemeralBytesMut) {
 }
 
 struct PendingResponse {
-    #[cfg(feature = "replay")]
+    #[cfg(brz_replay_enabled)]
     _wire_lease: Option<std::sync::Arc<()>>,
     kind: RedisResponseKind,
     #[cfg(feature = "metrics")]
@@ -325,7 +325,7 @@ impl SessionProtocol for RedisProtocol {
         self.responses.clear();
     }
 
-    #[cfg(feature = "replay")]
+    #[cfg(brz_replay_enabled)]
     fn disconnected(&mut self, _error: &SessionError<RedisError>) {
         self.responses.clear();
     }
@@ -379,7 +379,7 @@ impl SessionProtocol for RedisProtocol {
     ) -> RedisResult<EphemeralBytes> {
         let frame = request.frame?;
         self.responses.push_back(PendingResponse {
-            #[cfg(feature = "replay")]
+            #[cfg(brz_replay_enabled)]
             _wire_lease: request.wire_lease,
             kind: request.response,
             #[cfg(feature = "metrics")]
@@ -790,7 +790,7 @@ mod tests {
 
     use super::{Context, RedisProtocol, RedisRequest, RedisResponse, RedisResponseKind};
 
-    #[cfg(feature = "replay-observation")]
+    #[cfg(brz_replay_enabled)]
     #[tokio::test]
     async fn context_metadata_shares_the_frame_with_the_command() {
         let context = brz_replay::context::process();

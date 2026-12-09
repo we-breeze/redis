@@ -97,7 +97,7 @@ other application-level abstractions.
 
 ## Replay builds
 
-Enable the Cargo feature `replay` in the verification build. Overlapping
+Set `BRZ_REPLAY_TIMER_SOCKET` to the managed socket path at build time. Overlapping
 operations on one endpoint borrow independently writable Redis sessions, so a
 held response on one socket does not hold up another caller. The SDK opens an
 additional socket on demand and reuses it after its replies have been read.

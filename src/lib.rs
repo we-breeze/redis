@@ -45,7 +45,7 @@ pub use config::{RedisConfig, RedisConfigFuture, RedisConfigProvider, RedisShard
 pub use error::{ErrorKind, RedisError, RedisResult};
 pub use from_value::FromRedisValue;
 pub use pubsub::{RedisMessage, RedisSubscription};
-pub use redis_service::{RedisService, RedisServiceOptions, ShardRouting};
+pub use redis_service::{RedisService, RedisServiceOptions, RequestRedis, ShardRouting};
 pub use service_pipe::{FromPipeResponse, MAX_PIPELINE_COMMANDS, PipeResponse, RedisPipe, pipe};
 pub use to_args::{Bytes, RedisWrite, ToRedisArgs, ToSingleRedisArg};
 pub use types::Value;

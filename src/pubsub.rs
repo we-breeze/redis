@@ -45,6 +45,8 @@ pub struct RedisSubscription {
     messages: mpsc::Receiver<RedisMessage>,
     inbox: Arc<Inbox>,
     closed: bool,
+    #[cfg(brz_replay_enabled)]
+    context: Context,
     #[cfg(feature = "metrics")]
     profile_metric: crate::profile_metrics::EndpointProfileMetric,
 }
@@ -113,6 +115,8 @@ impl RedisSubscription {
             messages,
             inbox,
             closed: false,
+            #[cfg(brz_replay_enabled)]
+            context: ctx.clone(),
             #[cfg(feature = "metrics")]
             profile_metric,
         };
@@ -190,11 +194,15 @@ impl RedisSubscription {
 
     /// Unsubscribe the exact channel, validate its zero-count ACK, then close
     /// the dedicated session. `close` and `Drop` do not send this command.
-    pub async fn unsubscribe(&mut self, ctx: &Context) -> RedisResult<()> {
+    pub async fn unsubscribe(&mut self) -> RedisResult<()> {
         if self.closed || self.inbox.explicitly_closed.load(Ordering::Acquire) {
             return Ok(());
         }
-        let result = self.control(ctx, Control::Unsubscribe).await;
+        #[cfg(brz_replay_enabled)]
+        let context = &self.context;
+        #[cfg(not(brz_replay_enabled))]
+        let context = &Context::default();
+        let result = self.control(context, Control::Unsubscribe).await;
         self.close().await?;
         result
     }

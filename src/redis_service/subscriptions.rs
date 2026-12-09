@@ -13,7 +13,11 @@ impl RedisService {
     /// database and transport deadlines come from this service's configuration.
     /// Receiving messages has no command deadline. Disconnection terminates the
     /// subscription rather than transparently reconnecting across a message gap.
-    pub async fn subscribe<C>(&self, ctx: &Context, channel: C) -> RedisResult<RedisSubscription>
+    async fn subscribe_with_ctx<C>(
+        &self,
+        ctx: &Context,
+        channel: C,
+    ) -> RedisResult<RedisSubscription>
     where
         C: EncodeRedisArg + Send,
     {
@@ -79,5 +83,26 @@ impl RedisService {
             EndpointProfileMetric::new(&labels),
         )
         .await
+    }
+}
+
+impl RedisService {
+    /// Subscribe on a dedicated connection.
+    pub async fn subscribe<C: EncodeRedisArg + Send>(
+        &self,
+        channel: C,
+    ) -> RedisResult<RedisSubscription> {
+        self.subscribe_with_ctx(self.context().as_ref(), channel)
+            .await
+    }
+}
+
+impl RequestRedis<'_> {
+    /// Subscribe using the bound request context.
+    pub async fn subscribe<C: EncodeRedisArg + Send>(
+        &self,
+        channel: C,
+    ) -> RedisResult<RedisSubscription> {
+        self.service.subscribe_with_ctx(self.context, channel).await
     }
 }

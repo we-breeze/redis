@@ -61,7 +61,7 @@ impl Cmd {
         response: RedisResponseKind,
     ) -> RedisRequest {
         let request = RedisRequest::encode(ctx, arena, self, response);
-        #[cfg(feature = "replay")]
+        #[cfg(brz_replay_enabled)]
         let request = {
             let mut request = request;
             request.pins_connection = self.pins_connection();

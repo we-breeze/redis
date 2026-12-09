@@ -206,9 +206,9 @@ pub(super) async fn build_replicas(
                     connect_timeout: options.connect_timeout,
                     ..NodeOptions::default()
                 };
-                #[cfg(feature = "replay")]
+                #[cfg(brz_replay_enabled)]
                 let node = EndpointNode::new(key.clone(), node_options);
-                #[cfg(not(feature = "replay"))]
+                #[cfg(not(brz_replay_enabled))]
                 let node = key.connect(node_options, key.connection_metric());
                 node.map_err(map_net_error)?
             };
