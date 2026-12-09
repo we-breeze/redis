@@ -13,7 +13,7 @@ impl RedisService {
     /// database and transport deadlines come from this service's configuration.
     /// Receiving messages has no command deadline. Disconnection terminates the
     /// subscription rather than transparently reconnecting across a message gap.
-    pub async fn subscribe<C>(&self, channel: C) -> RedisResult<RedisSubscription>
+    pub async fn subscribe<C>(&self, ctx: &Context, channel: C) -> RedisResult<RedisSubscription>
     where
         C: EncodeRedisArg + Send,
     {
@@ -68,6 +68,7 @@ impl RedisService {
         #[cfg(not(feature = "metrics"))]
         let observer = None;
         RedisSubscription::connect(
+            ctx,
             endpoint,
             master.config.auth.clone(),
             master.config.db,

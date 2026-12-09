@@ -2,6 +2,7 @@
 
 use std::{collections::VecDeque, sync::Arc};
 
+use brz_ctx::Context;
 use brz_net::EphemeralBytesArena;
 
 use crate::api::SetOptions;
@@ -291,13 +292,17 @@ impl RedisPipe {
             .all(|entry| entry.command.is_readonly())
     }
 
-    pub(crate) fn into_requests(self, arena: &EphemeralBytesArena) -> Vec<RedisRequest> {
+    pub(crate) fn into_requests(
+        self,
+        ctx: &Context,
+        arena: &EphemeralBytesArena,
+    ) -> Vec<RedisRequest> {
         self.commands
             .into_iter()
             .map(|entry| {
                 entry
                     .command
-                    .to_request(arena, entry.response)
+                    .to_request(ctx, arena, entry.response)
                     .with_readonly(entry.command.is_readonly())
             })
             .collect()

@@ -1,5 +1,7 @@
 //! Redis wire adapter for Breeze's shared single-session transport.
 
+use brz_ctx::Context;
+
 use std::{collections::VecDeque, ops::Range};
 
 use brz_net::{
@@ -99,6 +101,7 @@ pub(crate) struct RedisRequest {
 
 impl RedisRequest {
     pub(crate) fn encode<A>(
+        ctx: &Context,
         arena: &EphemeralBytesArena,
         arguments: &A,
         response: RedisResponseKind,
@@ -106,7 +109,7 @@ impl RedisRequest {
     where
         A: EncodeRedisArgs + ?Sized,
     {
-        Self::encode_with_prefix(arena, arguments, response, &observation_prefix())
+        Self::encode_with_prefix(arena, arguments, response, &observation_prefix(ctx))
     }
 
     pub(crate) fn encode_with_prefix<A>(
@@ -202,9 +205,9 @@ impl RedisArgsSink for FrameArgs<'_> {
     }
 }
 
-pub(crate) fn observation_prefix() -> Vec<u8> {
+pub(crate) fn observation_prefix(_ctx: &Context) -> Vec<u8> {
     #[cfg(feature = "replay-observation")]
-    return brz_replay::context::Operation::current()
+    return brz_replay::context::Operation::new(_ctx)
         .map(|operation| operation.redis_prefix())
         .unwrap_or_default();
     #[cfg(not(feature = "replay-observation"))]
@@ -785,25 +788,26 @@ mod tests {
         time::{Instant, sleep},
     };
 
-    use super::{RedisProtocol, RedisRequest, RedisResponse, RedisResponseKind};
+    use super::{Context, RedisProtocol, RedisRequest, RedisResponse, RedisResponseKind};
 
     #[cfg(feature = "replay-observation")]
     #[tokio::test]
     async fn context_metadata_shares_the_frame_with_the_command() {
         let context = brz_replay::context::process();
-        brz_replay::context::scope(&context, async {
-            let frame = request(RedisResponseKind::Bulk).into_frame().unwrap();
-            assert!(frame.starts_with(b"*4\r\n$11\r\nREPLAY.META\r\n$1\r\n-\r\n"));
-            assert!(frame.ends_with(b"*2\r\n$3\r\nGET\r\n$3\r\nkey\r\n"));
-        })
-        .await;
+        let arena = RedisRequest::shared_arena();
+        let frame =
+            RedisRequest::encode(&context, &arena, &("GET", "key"), RedisResponseKind::Bulk)
+                .into_frame()
+                .unwrap();
+        assert!(frame.starts_with(b"*4\r\n$11\r\nREPLAY.META\r\n$1\r\n-\r\n"));
+        assert!(frame.ends_with(b"*2\r\n$3\r\nGET\r\n$3\r\nkey\r\n"));
         let frame = request(RedisResponseKind::Bulk).into_frame().unwrap();
         assert_eq!(&frame[..], b"*2\r\n$3\r\nGET\r\n$3\r\nkey\r\n");
     }
 
     fn request(kind: RedisResponseKind) -> RedisRequest {
         let arena = RedisRequest::shared_arena();
-        RedisRequest::encode(&arena, &("GET", "key"), kind)
+        RedisRequest::encode(&Context::default(), &arena, &("GET", "key"), kind)
     }
 
     fn feed(source: &mut RxBuffer, bytes: &[u8]) {

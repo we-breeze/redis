@@ -1,5 +1,7 @@
 //! RESP control ACKs share framing with bounded unsolicited publication input.
 
+use brz_ctx::Context;
+
 use brz_net::{
     DecodedResponse, EphemeralBytes, HandshakeStatus, RequestToken, RxBuffer, SessionError,
     SessionProtocol,
@@ -24,10 +26,10 @@ pub(super) struct ControlRequest {
 }
 
 impl ControlRequest {
-    pub(super) fn new(command: Control) -> Self {
+    pub(super) fn new(ctx: &Context, command: Control) -> Self {
         Self {
             command,
-            prefix: observation_prefix(),
+            prefix: observation_prefix(ctx),
         }
     }
 }

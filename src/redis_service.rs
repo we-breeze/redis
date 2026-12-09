@@ -1,5 +1,7 @@
 //! Configuration-source-independent sharded Redis service on `brz-net`.
 
+use brz_ctx::Context;
+
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::net::SocketAddr;
@@ -551,6 +553,7 @@ impl RedisService {
 
     async fn execute_script<D, K, A>(
         &self,
+        ctx: &Context,
         command: &'static str,
         digest: &D,
         keys: &K,
@@ -564,6 +567,7 @@ impl RedisService {
         let response = if keys.num_args() == 0 {
             self.execute(&"", false, command, |arena| {
                 RedisRequest::encode(
+                    ctx,
                     arena,
                     &ScriptArgs {
                         command,
@@ -578,6 +582,7 @@ impl RedisService {
         } else {
             self.execute_for_keys(keys, false, command, |arena| {
                 RedisRequest::encode(
+                    ctx,
                     arena,
                     &ScriptArgs {
                         command,
@@ -606,7 +611,7 @@ impl RedisService {
         Ok(())
     }
 
-    fn execute_pipe(&self, pipe: RedisPipe) -> RedisResult<PipeResponse> {
+    fn execute_pipe(&self, ctx: &Context, pipe: RedisPipe) -> RedisResult<PipeResponse> {
         Self::validate_pipe(&pipe)?;
         let topology = self.inner.topology.load_full();
         if topology.shards.shard_count() != 1 {
@@ -620,7 +625,7 @@ impl RedisService {
         }
         let readonly = pipe.is_readonly();
         let shard = topology.shards.get(&[][..]).map_err(map_net_error)?;
-        let requests = pipe.into_requests(&self.inner.request_arena);
+        let requests = pipe.into_requests(ctx, &self.inner.request_arena);
         let responses = if readonly {
             shard.slaves.request_batch(requests)
         } else {
@@ -719,7 +724,7 @@ async fn reconcile_dns_once(inner: &RedisServiceInner) -> RedisResult<bool> {
 }
 
 impl Redis for RedisService {
-    async fn command<R>(&self, command: Cmd) -> RedisResult<R>
+    async fn command<R>(&self, ctx: &Context, command: Cmd) -> RedisResult<R>
     where
         R: FromRedisValue + Send,
     {
@@ -737,24 +742,24 @@ impl Redis for RedisService {
         let detail = "";
         let value = self
             .execute(key, readonly, detail, |arena| {
-                command.to_request(arena, RedisResponseKind::Value)
+                command.to_request(ctx, arena, RedisResponseKind::Value)
             })
             .await?
             .into_value()?;
         R::from_redis_value(&value)
     }
 
-    async fn pipe(&self, pipe: RedisPipe) -> RedisResult<PipeResponse> {
-        self.execute_pipe(pipe)
+    async fn pipe(&self, ctx: &Context, pipe: RedisPipe) -> RedisResult<PipeResponse> {
+        self.execute_pipe(ctx, pipe)
     }
 
-    async fn get<K, R>(&self, key: K) -> RedisResult<Option<R>>
+    async fn get<K, R>(&self, ctx: &Context, key: K) -> RedisResult<Option<R>>
     where
         K: EncodeRedisArg + Send,
         R: FromRedisBulk + Send,
     {
         self.execute(&key, true, "GET", |arena| {
-            RedisRequest::encode(arena, &("GET", &key), RedisResponseKind::Bulk)
+            RedisRequest::encode(ctx, arena, &("GET", &key), RedisResponseKind::Bulk)
         })
         .await?
         .into_bulk()?
@@ -762,19 +767,19 @@ impl Redis for RedisService {
         .transpose()
     }
 
-    async fn set<K, V>(&self, key: K, value: V) -> RedisResult<()>
+    async fn set<K, V>(&self, ctx: &Context, key: K, value: V) -> RedisResult<()>
     where
         K: EncodeRedisArg + Send,
         V: EncodeRedisArg + Send,
     {
         self.execute(&key, false, "SET", |arena| {
-            RedisRequest::encode(arena, &("SET", &key, &value), RedisResponseKind::Unit)
+            RedisRequest::encode(ctx, arena, &("SET", &key, &value), RedisResponseKind::Unit)
         })
         .await?
         .into_unit()
     }
 
-    async fn mget<K, R>(&self, keys: K) -> RedisResult<Vec<Option<R>>>
+    async fn mget<K, R>(&self, ctx: &Context, keys: K) -> RedisResult<Vec<Option<R>>>
     where
         K: EncodeRedisArgs + Send,
         R: FromRedisBulk + Send,
@@ -789,6 +794,7 @@ impl Redis for RedisService {
                     let values = self
                         .execute_on_shard(shard, true, |arena| {
                             RedisRequest::encode(
+                                ctx,
                                 arena,
                                 &KeyListArgs::new("MGET", &keys),
                                 RedisResponseKind::MultiBulk { expected },
@@ -803,6 +809,7 @@ impl Redis for RedisService {
                     let responses = try_join_all(groups.iter().map(|group| {
                         self.execute_on_shard(group.target, true, |arena| {
                             RedisRequest::encode(
+                                ctx,
                                 arena,
                                 &group.command,
                                 RedisResponseKind::MultiBulk {
@@ -830,7 +837,7 @@ impl Redis for RedisService {
         result
     }
 
-    async fn del_many<K>(&self, keys: K) -> RedisResult<i64>
+    async fn del_many<K>(&self, ctx: &Context, keys: K) -> RedisResult<i64>
     where
         K: EncodeRedisArgs + Send,
     {
@@ -842,6 +849,7 @@ impl Redis for RedisService {
                 KeyRoute::Single(shard) => self
                     .execute_on_shard(shard, false, |arena| {
                         RedisRequest::encode(
+                            ctx,
                             arena,
                             &KeyListArgs::new("DEL", &keys),
                             RedisResponseKind::Integer,
@@ -853,7 +861,12 @@ impl Redis for RedisService {
                     let groups = group_keys(&topology.shards, "DEL", &keys)?;
                     let responses = try_join_all(groups.iter().map(|group| {
                         self.execute_on_shard(group.target, false, |arena| {
-                            RedisRequest::encode(arena, &group.command, RedisResponseKind::Integer)
+                            RedisRequest::encode(
+                                ctx,
+                                arena,
+                                &group.command,
+                                RedisResponseKind::Integer,
+                            )
                         })
                     }))
                     .await?;
@@ -871,7 +884,13 @@ impl Redis for RedisService {
         result
     }
 
-    async fn eval<S, K, A, R>(&self, script: S, keys: K, arguments: A) -> RedisResult<R>
+    async fn eval<S, K, A, R>(
+        &self,
+        ctx: &Context,
+        script: S,
+        keys: K,
+        arguments: A,
+    ) -> RedisResult<R>
     where
         S: EncodeRedisArg + Send,
         K: EncodeRedisArgs + Send,
@@ -879,12 +898,18 @@ impl Redis for RedisService {
         R: FromRedisValue + Send,
     {
         let value = self
-            .execute_script("EVAL", &script, &keys, &arguments)
+            .execute_script(ctx, "EVAL", &script, &keys, &arguments)
             .await?;
         R::from_redis_value(&value)
     }
 
-    async fn evalsha<D, K, A, R>(&self, digest: D, keys: K, arguments: A) -> RedisResult<R>
+    async fn evalsha<D, K, A, R>(
+        &self,
+        ctx: &Context,
+        digest: D,
+        keys: K,
+        arguments: A,
+    ) -> RedisResult<R>
     where
         D: EncodeRedisArg + Send,
         K: EncodeRedisArgs + Send,
@@ -892,17 +917,18 @@ impl Redis for RedisService {
         R: FromRedisValue + Send,
     {
         let value = self
-            .execute_script("EVALSHA", &digest, &keys, &arguments)
+            .execute_script(ctx, "EVALSHA", &digest, &keys, &arguments)
             .await?;
         R::from_redis_value(&value)
     }
 
-    async fn pfcount<K>(&self, keys: K) -> RedisResult<i64>
+    async fn pfcount<K>(&self, ctx: &Context, keys: K) -> RedisResult<i64>
     where
         K: EncodeRedisArgs + Send,
     {
         self.execute_for_keys(&keys, true, "PFCOUNT", |arena| {
             RedisRequest::encode(
+                ctx,
                 arena,
                 &KeyListArgs::new("PFCOUNT", &keys),
                 RedisResponseKind::Integer,
@@ -912,14 +938,14 @@ impl Redis for RedisService {
         .into_integer()
     }
 
-    async fn hget<K, F, R>(&self, key: K, field: F) -> RedisResult<Option<R>>
+    async fn hget<K, F, R>(&self, ctx: &Context, key: K, field: F) -> RedisResult<Option<R>>
     where
         K: EncodeRedisArg + Send,
         F: EncodeRedisArg + Send,
         R: FromRedisBulk + Send,
     {
         self.execute(&key, true, "HGET", |arena| {
-            RedisRequest::encode(arena, &("HGET", &key, &field), RedisResponseKind::Bulk)
+            RedisRequest::encode(ctx, arena, &("HGET", &key, &field), RedisResponseKind::Bulk)
         })
         .await?
         .into_bulk()?
@@ -927,7 +953,7 @@ impl Redis for RedisService {
         .transpose()
     }
 
-    async fn hset<K, F, V>(&self, key: K, field: F, value: V) -> RedisResult<i64>
+    async fn hset<K, F, V>(&self, ctx: &Context, key: K, field: F, value: V) -> RedisResult<i64>
     where
         K: EncodeRedisArg + Send,
         F: EncodeRedisArg + Send,
@@ -935,6 +961,7 @@ impl Redis for RedisService {
     {
         self.execute(&key, false, "HSET", |arena| {
             RedisRequest::encode(
+                ctx,
                 arena,
                 &("HSET", &key, &field, &value),
                 RedisResponseKind::Integer,
@@ -944,7 +971,7 @@ impl Redis for RedisService {
         .into_integer()
     }
 
-    async fn hmget<K, F, R>(&self, key: K, fields: F) -> RedisResult<RedisValues<R>>
+    async fn hmget<K, F, R>(&self, ctx: &Context, key: K, fields: F) -> RedisResult<RedisValues<R>>
     where
         K: EncodeRedisArg + Send,
         F: EncodeRedisArgs + Send,
@@ -953,6 +980,7 @@ impl Redis for RedisService {
         let expected = fields.num_args();
         self.execute(&key, true, "HMGET", |arena| {
             RedisRequest::encode(
+                ctx,
                 arena,
                 &HmgetArgs {
                     key: &key,

@@ -1,5 +1,7 @@
 //! A finite-lifetime, dedicated Redis Pub/Sub session without reconnects.
 
+use brz_ctx::Context;
+
 use std::{
     net::SocketAddr,
     sync::{
@@ -85,7 +87,9 @@ impl Inbox {
 }
 
 impl RedisSubscription {
+    #[cfg_attr(feature = "metrics", expect(clippy::too_many_arguments))]
     pub(crate) async fn connect(
+        ctx: &Context,
         endpoint: SocketAddr,
         auth: Option<String>,
         db: i64,
@@ -126,7 +130,7 @@ impl RedisSubscription {
                 ));
             }
         }
-        subscription.control(Control::Subscribe).await?;
+        subscription.control(ctx, Control::Subscribe).await?;
         Ok(subscription)
     }
 
@@ -146,8 +150,8 @@ impl RedisSubscription {
         }
     }
 
-    async fn control(&self, command: Control) -> RedisResult<()> {
-        let request = ControlRequest::new(command);
+    async fn control(&self, ctx: &Context, command: Control) -> RedisResult<()> {
+        let request = ControlRequest::new(ctx, command);
         #[cfg(feature = "metrics")]
         let mut attempt = None;
         let response = self
@@ -186,11 +190,11 @@ impl RedisSubscription {
 
     /// Unsubscribe the exact channel, validate its zero-count ACK, then close
     /// the dedicated session. `close` and `Drop` do not send this command.
-    pub async fn unsubscribe(&mut self) -> RedisResult<()> {
+    pub async fn unsubscribe(&mut self, ctx: &Context) -> RedisResult<()> {
         if self.closed || self.inbox.explicitly_closed.load(Ordering::Acquire) {
             return Ok(());
         }
-        let result = self.control(Control::Unsubscribe).await;
+        let result = self.control(ctx, Control::Unsubscribe).await;
         self.close().await?;
         result
     }

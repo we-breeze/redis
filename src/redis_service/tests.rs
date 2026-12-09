@@ -225,7 +225,7 @@ async fn metrics_feature_records_the_configured_authority_without_db_suffix() {
         .unwrap();
 
     assert_eq!(
-        Redis::get::<_, RedisBytes>(&redis, "key")
+        Redis::get::<_, RedisBytes>(&redis, &brz_ctx::Context::default(), "key")
             .await
             .unwrap()
             .as_deref(),
@@ -269,7 +269,7 @@ async fn provider_loads_once_and_service_keeps_its_config_snapshot() {
     *provider.config.lock().unwrap() = RedisConfig::single(&second.endpoint);
     for _ in 0..2 {
         assert_eq!(
-            Redis::get::<_, RedisBytes>(&redis, "key")
+            Redis::get::<_, RedisBytes>(&redis, &brz_ctx::Context::default(), "key")
                 .await
                 .unwrap()
                 .as_deref(),
@@ -279,7 +279,7 @@ async fn provider_loads_once_and_service_keeps_its_config_snapshot() {
     assert_eq!(provider.loads.load(Ordering::Relaxed), 1);
     drop(provider);
     assert_eq!(
-        Redis::get::<_, RedisBytes>(&redis, "key")
+        Redis::get::<_, RedisBytes>(&redis, &brz_ctx::Context::default(), "key")
             .await
             .unwrap()
             .as_deref(),
@@ -327,13 +327,13 @@ async fn injected_config_preserves_read_write_roles_and_options() {
         Duration::from_millis(750)
     );
     assert_eq!(
-        Redis::get::<_, RedisBytes>(&redis, "key")
+        Redis::get::<_, RedisBytes>(&redis, &brz_ctx::Context::default(), "key")
             .await
             .unwrap()
             .as_deref(),
         Some(b"slave".as_slice())
     );
-    let _: i64 = Redis::hset(&redis, "key", "field", "value").await.unwrap();
+    let _: i64 = Redis::hset(&redis, &brz_ctx::Context::default(), "key", "field", "value").await.unwrap();
     assert!(
         master
             .seen
@@ -444,11 +444,11 @@ async fn single_uses_independent_read_and_write_connections() {
     let redis = RedisService::single(server.endpoint.clone()).await.unwrap();
 
     assert_eq!(server.accepted(), 2);
-    let value = crate::Redis::get::<_, crate::RedisBytes>(&redis, "key")
+    let value = crate::Redis::get::<_, crate::RedisBytes>(&redis, &brz_ctx::Context::default(), "key")
         .await
         .unwrap();
     assert_eq!(value.as_deref(), Some(b"single".as_slice()));
-    crate::Redis::set(&redis, "key", "value").await.unwrap();
+    crate::Redis::set(&redis, &brz_ctx::Context::default(), "key", "value").await.unwrap();
     assert!(server.saw("GET"));
     assert!(server.saw("SET"));
 
@@ -534,7 +534,7 @@ async fn hset_uses_the_master_and_decodes_the_integer_response() {
         .unwrap();
 
     assert_eq!(
-        Redis::hset(&redis, "hash", "field", "value").await.unwrap(),
+        Redis::hset(&redis, &brz_ctx::Context::default(), "hash", "field", "value").await.unwrap(),
         1
     );
     assert!(master.saw("HSET"));
@@ -550,20 +550,20 @@ async fn added_native_commands_use_declared_reader_and_writer_roles() {
         .await
         .unwrap();
 
-    Redis::set_ex(&redis, "cached", 300, "value").await.unwrap();
-    assert!(Redis::sismember(&redis, "grey:uids", "42").await.unwrap());
+    Redis::set_ex(&redis, &brz_ctx::Context::default(), "cached", 300, "value").await.unwrap();
+    assert!(Redis::sismember(&redis, &brz_ctx::Context::default(), "grey:uids", "42").await.unwrap());
     assert!(master.saw("SETEX"));
     assert!(!slave.saw("SETEX"));
     assert!(slave.saw("SISMEMBER"));
     assert!(!master.saw("SISMEMBER"));
-    assert_eq!(Redis::incr(&redis, "counter").await.unwrap(), 1);
+    assert_eq!(Redis::incr(&redis, &brz_ctx::Context::default(), "counter").await.unwrap(), 1);
     assert_eq!(
-        Redis::pfcount(&redis, ["metric:a", "metric:b"])
+        Redis::pfcount(&redis, &brz_ctx::Context::default(), ["metric:a", "metric:b"])
             .await
             .unwrap(),
         1
     );
-    let values = Redis::mget::<_, RedisBytes>(&redis, ["metric:a", "metric:b"])
+    let values = Redis::mget::<_, RedisBytes>(&redis, &brz_ctx::Context::default(), ["metric:a", "metric:b"])
         .await
         .unwrap();
     assert_eq!(
@@ -600,7 +600,7 @@ async fn pipeline_submits_to_one_replica_and_takes_typed_responses_in_order() {
     pipe.hmget("key", ["value", "hash"]).unwrap();
     pipe.hget("key", "version").unwrap();
 
-    let mut responses = redis.pipe(pipe).await.unwrap();
+    let mut responses = redis.pipe(&brz_ctx::Context::default(), pipe).await.unwrap();
     let first: Option<RedisBytes> = responses.take().await.unwrap();
     let values: RedisValues<RedisBytes> = responses.take().await.unwrap();
     let values = values.collect::<RedisResult<Vec<_>>>().unwrap();
@@ -639,7 +639,7 @@ async fn pipeline_rejects_multi_shard_service_before_sending() {
     pipe.get("key-a").unwrap();
     pipe.get("key-b").unwrap();
 
-    let error = redis.pipe(pipe).await.err().unwrap();
+    let error = redis.pipe(&brz_ctx::Context::default(), pipe).await.err().unwrap();
 
     assert_eq!(error.kind(), ErrorKind::ClientError);
     assert!(error.to_string().contains("multi-shard"));
@@ -671,10 +671,10 @@ async fn reuses_one_connection_and_splits_reads_from_writes() {
 
     for _ in 0..20 {
         let value: Option<crate::RedisBytes> =
-            crate::Redis::get(&redis, "u:1821155363").await.unwrap();
+            crate::Redis::get(&redis, &brz_ctx::Context::default(), "u:1821155363").await.unwrap();
         assert_eq!(value.as_deref(), Some(b"slave".as_slice()));
     }
-    crate::Redis::set(&redis, "u:1821155363", b"\x00\x7f\xff")
+    crate::Redis::set(&redis, &brz_ctx::Context::default(), "u:1821155363", b"\x00\x7f\xff")
         .await
         .unwrap();
 
@@ -710,7 +710,7 @@ async fn noshard_does_not_encode_the_key_for_routing() {
         .unwrap();
     let encodes = AtomicUsize::new(0);
 
-    let value = crate::Redis::get::<_, crate::RedisBytes>(&redis, CountingKey(&encodes))
+    let value = crate::Redis::get::<_, crate::RedisBytes>(&redis, &brz_ctx::Context::default(), CountingKey(&encodes))
         .await
         .unwrap();
 
@@ -768,13 +768,13 @@ async fn sharded_routes_before_selecting_each_groups_slaves() {
         .iter()
         .zip([b"slave-a".as_slice(), b"slave-b".as_slice()])
     {
-        let value = crate::Redis::get::<_, crate::RedisBytes>(&redis, key)
+        let value = crate::Redis::get::<_, crate::RedisBytes>(&redis, &brz_ctx::Context::default(), key)
             .await
             .unwrap();
         assert_eq!(value.as_deref(), Some(expected));
     }
 
-    let values = Redis::mget::<_, RedisBytes>(&redis, [&keys[1], &keys[0], &keys[1]])
+    let values = Redis::mget::<_, RedisBytes>(&redis, &brz_ctx::Context::default(), [&keys[1], &keys[0], &keys[1]])
         .await
         .unwrap();
     assert_eq!(
@@ -792,27 +792,27 @@ async fn sharded_routes_before_selecting_each_groups_slaves() {
     assert!(slave_b.saw("MGET"));
 
     assert_eq!(
-        Redis::del_many(&redis, [&keys[0], &keys[1]]).await.unwrap(),
+        Redis::del_many(&redis, &brz_ctx::Context::default(), [&keys[0], &keys[1]]).await.unwrap(),
         2
     );
     assert!(master_a.saw("DEL"));
     assert!(master_b.saw("DEL"));
 
-    let count_error = Redis::pfcount(&redis, [&keys[0], &keys[1]])
+    let count_error = Redis::pfcount(&redis, &brz_ctx::Context::default(), [&keys[0], &keys[1]])
         .await
         .unwrap_err();
     assert_eq!(count_error.kind(), ErrorKind::ClientError);
     assert!(count_error.to_string().contains("same shard"));
 
     let script_result =
-        Redis::eval::<_, _, _, i64>(&redis, "return 1", [&keys[0]], [] as [&str; 0])
+        Redis::eval::<_, _, _, i64>(&redis, &brz_ctx::Context::default(), "return 1", [&keys[0]], [] as [&str; 0])
             .await
             .unwrap();
     assert_eq!(script_result, 1);
     assert!(master_a.saw("EVAL"));
 
     let script_error =
-        Redis::eval::<_, _, _, i64>(&redis, "return 1", [&keys[0], &keys[1]], [] as [&str; 0])
+        Redis::eval::<_, _, _, i64>(&redis, &brz_ctx::Context::default(), "return 1", [&keys[0], &keys[1]], [] as [&str; 0])
             .await
             .unwrap_err();
     assert_eq!(script_error.kind(), ErrorKind::ClientError);
@@ -833,7 +833,7 @@ async fn concurrent_reads_share_one_physical_slave_connection() {
     for index in 0..128 {
         let redis = redis.clone();
         requests.spawn(async move {
-            crate::Redis::get::<_, crate::RedisBytes>(&redis, &format!("key-{index}"))
+            crate::Redis::get::<_, crate::RedisBytes>(&redis, &brz_ctx::Context::default(), &format!("key-{index}"))
                 .await
                 .unwrap()
         });
@@ -860,11 +860,11 @@ async fn slave_selection_rotates_after_consuming_time_quota() {
     .await
     .unwrap();
 
-    let first = crate::Redis::get::<_, crate::RedisBytes>(&redis, "key")
+    let first = crate::Redis::get::<_, crate::RedisBytes>(&redis, &brz_ctx::Context::default(), "key")
         .await
         .unwrap()
         .unwrap();
-    let second = crate::Redis::get::<_, crate::RedisBytes>(&redis, "key")
+    let second = crate::Redis::get::<_, crate::RedisBytes>(&redis, &brz_ctx::Context::default(), "key")
         .await
         .unwrap()
         .unwrap();
@@ -884,7 +884,7 @@ async fn changed_dns_snapshot_is_applied_automatically_and_reuses_nodes() {
         .unwrap();
 
     assert_eq!(
-        crate::Redis::get::<_, crate::RedisBytes>(&redis, "key")
+        crate::Redis::get::<_, crate::RedisBytes>(&redis, &brz_ctx::Context::default(), "key")
             .await
             .unwrap()
             .as_deref(),
@@ -900,7 +900,7 @@ async fn changed_dns_snapshot_is_applied_automatically_and_reuses_nodes() {
 
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
-        let value = crate::Redis::get::<_, crate::RedisBytes>(&redis, "key")
+        let value = crate::Redis::get::<_, crate::RedisBytes>(&redis, &brz_ctx::Context::default(), "key")
             .await
             .unwrap();
         if value.as_deref() == Some(b"new-slave".as_slice()) {
@@ -928,7 +928,7 @@ async fn response_timeout_retries_master_then_reconnects_the_slave() {
     .await
     .unwrap();
 
-    let value = crate::Redis::get::<_, crate::RedisBytes>(&redis, "key")
+    let value = crate::Redis::get::<_, crate::RedisBytes>(&redis, &brz_ctx::Context::default(), "key")
         .await
         .unwrap();
     assert_eq!(value.as_deref(), Some(b"master".as_slice()));
@@ -962,7 +962,7 @@ async fn response_timeout_retries_master_then_reconnects_the_slave() {
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
     loop {
-        match crate::Redis::get::<_, crate::RedisBytes>(&redis, "key").await {
+        match crate::Redis::get::<_, crate::RedisBytes>(&redis, &brz_ctx::Context::default(), "key").await {
             Ok(value) => {
                 assert_eq!(value.as_deref(), Some(b"recovered".as_slice()));
                 break;
@@ -1025,7 +1025,7 @@ async fn named_resources_and_mixed_pipeline_preserve_each_operation() {
     pipe.get("key").unwrap();
     pipe.set("key", "value").unwrap();
     pipe.get("key").unwrap();
-    let mut responses = redis.pipe(pipe).await.unwrap();
+    let mut responses = redis.pipe(&brz_ctx::Context::default(), pipe).await.unwrap();
     let _: Option<RedisBytes> = responses.take().await.unwrap();
     let _: () = responses.take().await.unwrap();
     let _: Option<RedisBytes> = responses.take().await.unwrap();

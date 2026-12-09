@@ -21,7 +21,7 @@ fn encoded(parts: &[&[u8]]) -> Vec<u8> {
 fn subscribe(protocol: &mut PubSubProtocol) {
     let frame = protocol
         .encode(
-            ControlRequest::new(Control::Subscribe),
+            ControlRequest::new(&brz_ctx::Context::default(), Control::Subscribe),
             RequestToken::from_raw(1),
         )
         .unwrap();
@@ -59,7 +59,7 @@ fn unsubscribe_uses_the_exact_channel_and_zero_subscription_ack() {
     assert!(protocol.decode(&mut source).unwrap().is_some());
     let frame = protocol
         .encode(
-            ControlRequest::new(Control::Unsubscribe),
+            ControlRequest::new(&brz_ctx::Context::default(), Control::Unsubscribe),
             RequestToken::from_raw(2),
         )
         .unwrap();

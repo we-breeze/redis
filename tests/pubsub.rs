@@ -45,7 +45,7 @@ async fn authenticates_selects_and_preserves_first_binary_message_after_split_ac
     ).await.unwrap();
     let channel: &'static [u8] = b"callback:\0\xff";
     let payload = b"prefix\0\xff\r\nsuffix";
-    let mut connecting = tokio::spawn(async move { redis.subscribe(channel).await });
+    let mut connecting = tokio::spawn(async move { redis.subscribe(&brz_ctx::Context::default(), channel).await });
     let id = server.subscription().await;
     let ack = acknowledgement(b"subscribe", channel, 1);
     let split = ack.len() - 4;
@@ -75,7 +75,7 @@ runtime_test! {
 async fn delivers_all_184_notifications_in_order_without_exposing_confirmation_frames() {
     let server = Server::start(Mode::Automatic).await;
     let redis = service(&server).await;
-    let mut subscription = redis.subscribe(CHANNEL).await.unwrap();
+    let mut subscription = redis.subscribe(&brz_ctx::Context::default(), CHANNEL).await.unwrap();
     let id = server.subscription().await;
     let mut burst = Vec::new();
     for index in 0..184_u64 {
@@ -100,7 +100,7 @@ runtime_test! {
 async fn idle_timeouts_and_cancelled_half_frame_reads_keep_the_same_subscription() {
     let server = Server::start(Mode::Automatic).await;
     let redis = service(&server).await;
-    let mut subscription = redis.subscribe(CHANNEL).await.unwrap();
+    let mut subscription = redis.subscribe(&brz_ctx::Context::default(), CHANNEL).await.unwrap();
     let id = server.subscription().await;
     // Together these exceed the service's default 200ms finite-request timeout.
     for _ in 0..2 {
@@ -125,7 +125,7 @@ runtime_test! {
 async fn a_slow_consumer_receives_an_ordered_prefix_and_an_explicit_overload() {
     let server = Server::start(Mode::Automatic).await;
     let redis = service(&server).await;
-    let mut subscription = redis.subscribe(CHANNEL).await.unwrap();
+    let mut subscription = redis.subscribe(&brz_ctx::Context::default(), CHANNEL).await.unwrap();
     let id = server.subscription().await;
     let mut burst = Vec::new();
     for index in 0..300_u64 {
@@ -160,7 +160,7 @@ runtime_test! {
 async fn unexpected_eof_keeps_a_valid_prefix_then_reports_failure_without_reconnect() {
     let server = Server::start(Mode::Automatic).await;
     let redis = service(&server).await;
-    let mut subscription = redis.subscribe(CHANNEL).await.unwrap();
+    let mut subscription = redis.subscribe(&brz_ctx::Context::default(), CHANNEL).await.unwrap();
     let id = server.subscription().await;
     server.write(id, message(CHANNEL, b"last complete message")).await;
     server.disconnect(id).await;
@@ -177,7 +177,7 @@ async fn malformed_or_foreign_notifications_end_the_subscription_explicitly() {
     for invalid in [b"+not-a-notification\r\n".to_vec(), message(b"another-channel", b"foreign")] {
         let server = Server::start(Mode::Automatic).await;
         let redis = service(&server).await;
-        let mut subscription = redis.subscribe(CHANNEL).await.unwrap();
+        let mut subscription = redis.subscribe(&brz_ctx::Context::default(), CHANNEL).await.unwrap();
         let id = server.subscription().await;
         server.write(id, invalid).await;
         assert!(timeout(WAIT, subscription.next_message()).await.unwrap().is_err());
@@ -192,10 +192,10 @@ runtime_test! {
 async fn unsubscribe_waits_for_its_channel_confirmation_and_close_sends_no_extra_command() {
     let server = Server::start(Mode::ManualUnsubscribeAck).await;
     let redis = service(&server).await;
-    let mut subscription = redis.subscribe(CHANNEL).await.unwrap();
+    let mut subscription = redis.subscribe(&brz_ctx::Context::default(), CHANNEL).await.unwrap();
     let id = server.subscription().await;
     let mut ending = tokio::spawn(async move {
-        let result = subscription.unsubscribe().await;
+        let result = subscription.unsubscribe(&brz_ctx::Context::default()).await;
         (subscription, result)
     });
     server.wait_for(|sessions| sessions[id].commands.iter()
@@ -227,7 +227,7 @@ async fn subscribe_rejects_a_confirmation_for_another_channel_or_subscription_co
     ] {
         let server = Server::start(Mode::ManualSubscribeAck).await;
         let redis = service(&server).await;
-        let connecting = tokio::spawn(async move { redis.subscribe(CHANNEL).await });
+        let connecting = tokio::spawn(async move { redis.subscribe(&brz_ctx::Context::default(), CHANNEL).await });
         let id = server.subscription().await;
         server.write(id, invalid).await;
         assert!(timeout(WAIT, connecting).await.unwrap().unwrap().is_err());
@@ -241,7 +241,7 @@ runtime_test! {
 async fn dropping_a_subscription_and_cancelling_before_confirmation_close_the_socket() {
     let server = Server::start(Mode::Automatic).await;
     let redis = service(&server).await;
-    let subscription = redis.subscribe(CHANNEL).await.unwrap();
+    let subscription = redis.subscribe(&brz_ctx::Context::default(), CHANNEL).await.unwrap();
     let id = server.subscription().await;
     drop(subscription);
     server.wait_closed(id).await;
@@ -249,7 +249,7 @@ async fn dropping_a_subscription_and_cancelling_before_confirmation_close_the_so
 
     let server = Server::start(Mode::ManualSubscribeAck).await;
     let redis = service(&server).await;
-    let connecting = tokio::spawn(async move { redis.subscribe(CHANNEL).await });
+    let connecting = tokio::spawn(async move { redis.subscribe(&brz_ctx::Context::default(), CHANNEL).await });
     let id = server.subscription().await;
     connecting.abort();
     match connecting.await {
@@ -270,7 +270,7 @@ async fn cancelling_during_subscription_authentication_releases_the_new_session(
     ).await.unwrap();
     let existing = server.sessions().len();
     server.hold_new_auth();
-    let connecting = tokio::spawn(async move { redis.subscribe(CHANNEL).await });
+    let connecting = tokio::spawn(async move { redis.subscribe(&brz_ctx::Context::default(), CHANNEL).await });
     let id = server.wait_for(|sessions| sessions.iter().enumerate().skip(existing)
         .find(|(_, session)| session.commands.iter().any(|args| args[0] == b"AUTH"))
         .map(|(id, _)| id)).await;
@@ -288,10 +288,10 @@ runtime_test! {
 async fn ordinary_get_and_publish_keep_their_own_connection_while_a_subscription_is_live() {
     let server = Server::start(Mode::Automatic).await;
     let redis = service(&server).await;
-    let mut subscription = redis.subscribe(CHANNEL).await.unwrap();
+    let mut subscription = redis.subscribe(&brz_ctx::Context::default(), CHANNEL).await.unwrap();
     let subscription_id = server.subscription().await;
-    assert_eq!(redis.get::<_, String>("key").await.unwrap().as_deref(), Some("value"));
-    assert_eq!(redis.publish(CHANNEL, b"published").await.unwrap(), 1);
+    assert_eq!(redis.get::<_, String>(&brz_ctx::Context::default(), "key").await.unwrap().as_deref(), Some("value"));
+    assert_eq!(redis.publish(&brz_ctx::Context::default(), CHANNEL, b"published").await.unwrap(), 1);
     server.write(subscription_id, message(CHANNEL, b"business input")).await;
     let input = timeout(WAIT, subscription.next_message()).await.unwrap().unwrap().unwrap();
     assert_eq!(input.payload.as_ref(), b"business input");
@@ -303,7 +303,7 @@ async fn ordinary_get_and_publish_keep_their_own_connection_while_a_subscription
     }
     subscription.close().await.unwrap();
     server.wait_closed(subscription_id).await;
-    assert_eq!(redis.get::<_, String>("still-usable").await.unwrap().as_deref(), Some("value"));
+    assert_eq!(redis.get::<_, String>(&brz_ctx::Context::default(), "still-usable").await.unwrap().as_deref(), Some("value"));
 }
 }
 
@@ -314,11 +314,8 @@ async fn subscription_metadata_follows_control_commands_across_the_transport_tas
     let redis = service(&server).await;
     let process = brz_replay::context::process();
 
-    brz_replay::context::scope(&process, async {
-        let mut subscription = redis.subscribe(CHANNEL).await.unwrap();
-        subscription.unsubscribe().await.unwrap();
-    })
-    .await;
+    let mut subscription = redis.subscribe(&process, CHANNEL).await.unwrap();
+    subscription.unsubscribe(&process).await.unwrap();
 
     let id = server.subscription().await;
     let sessions = server.sessions();

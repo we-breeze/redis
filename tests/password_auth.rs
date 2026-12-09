@@ -134,9 +134,9 @@ async fn password_authenticates_master_and_replica_before_commands() {
     )
     .await
     .unwrap();
-    redis.set("key", "value").await.unwrap();
+    redis.set(&brz_ctx::Context::default(), "key", "value").await.unwrap();
     assert_eq!(
-        redis.get::<_, String>("key").await.unwrap(),
+        redis.get::<_, String>(&brz_ctx::Context::default(), "key").await.unwrap(),
         Some("value".into())
     );
     for server in [&master, &replica] {
@@ -157,12 +157,12 @@ async fn reconnect_authenticates_again_before_serving_requests() {
     let redis = RedisService::single_with_options(server.endpoint.clone(), options(Some(PASSWORD)))
         .await
         .unwrap();
-    redis.ping().await.unwrap();
+    redis.ping(&brz_ctx::Context::default()).await.unwrap();
     let before = server.sessions.lock().unwrap().len();
     server.disconnect.notify_one();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if server.sessions.lock().unwrap().len() > before && redis.ping().await.is_ok() {
+            if server.sessions.lock().unwrap().len() > before && redis.ping(&brz_ctx::Context::default()).await.is_ok() {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;

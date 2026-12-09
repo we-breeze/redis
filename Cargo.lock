@@ -95,6 +95,7 @@ name = "brz-redis"
 version = "0.0.21"
 dependencies = [
  "arc-swap",
+ "brz-ctx",
  "brz-metrics",
  "brz-net",
  "brz-replay",

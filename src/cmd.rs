@@ -1,5 +1,7 @@
 //! The [`Cmd`] command builder.
 
+use brz_ctx::Context;
+
 use crate::error::RedisResult;
 use crate::net_transport::{RedisRequest, RedisResponseKind};
 use crate::to_args::ToRedisArgs;
@@ -54,10 +56,11 @@ pub fn cmd(name: &str) -> Cmd {
 impl Cmd {
     pub(crate) fn to_request(
         &self,
+        ctx: &Context,
         arena: &brz_net::EphemeralBytesArena,
         response: RedisResponseKind,
     ) -> RedisRequest {
-        let request = RedisRequest::encode(arena, self, response);
+        let request = RedisRequest::encode(ctx, arena, self, response);
         #[cfg(feature = "replay")]
         let request = {
             let mut request = request;
