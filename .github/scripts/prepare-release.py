@@ -53,7 +53,10 @@ def main():
         if count != 1:
             raise SystemExit("Could not update package version")
         path.write_text(content)
-        subprocess.run(["cargo", "check"], check=True)
+        cargo_check = ["cargo", "check"]
+        if source := os.environ.get("RELEASE_CARGO_SOURCE"):
+            cargo_check.extend(["--config", source])
+        subprocess.run(cargo_check, check=True)
         git("config", "user.name", "github-actions[bot]")
         git("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
         git("add", "Cargo.toml", "Cargo.lock")

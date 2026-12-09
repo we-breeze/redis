@@ -28,6 +28,7 @@ jobs:
     env:
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       RETRY_TAG: ${{ inputs.retry_tag }}
+      RELEASE_CARGO_SOURCE: 'source.rsproxy-sparse.registry="sparse+https://raw.githubusercontent.com/rust-lang/crates.io-index/master/"'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -43,15 +44,18 @@ jobs:
         id: release
         run: python3 .github/scripts/prepare-release.py
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo clippy --config "$RELEASE_CARGO_SOURCE" --locked --all-targets --all-features -- -D warnings
         if: inputs.run_clippy
-      - run: cargo clippy --locked --all-targets --no-default-features -- -D warnings
+      - run: cargo clippy --config "$RELEASE_CARGO_SOURCE" --locked --all-targets --no-default-features -- -D warnings
         if: inputs.run_clippy
-      - run: cargo test --locked --features metrics
-      - run: cargo test --locked --no-default-features
-      - run: cargo test --locked --release --features metrics
+      - run: cargo test --config "$RELEASE_CARGO_SOURCE" --locked --features metrics
+      - run: cargo test --config "$RELEASE_CARGO_SOURCE" --locked --no-default-features
+      - run: cargo test --config "$RELEASE_CARGO_SOURCE" --locked --release --features metrics
+      - run: cargo test --config "$RELEASE_CARGO_SOURCE" --locked --features metrics
+        env:
+          BRZ_REPLAY_TIMER_SOCKET: /traffic-e2e/replay/timer.sock
       - name: Verify publishable package
-        run: cargo publish --locked --dry-run --registry crates-io
+        run: cargo publish --config "$RELEASE_CARGO_SOURCE" --locked --dry-run --registry crates-io
       - name: Push version commit and tag atomically
         if: inputs.retry_tag == ''
         env:
@@ -62,4 +66,4 @@ jobs:
       - name: Publish to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: cargo publish --locked --registry crates-io
+        run: cargo publish --config "$RELEASE_CARGO_SOURCE" --locked --registry crates-io
