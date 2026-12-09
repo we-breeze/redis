@@ -8,7 +8,7 @@ use bytes::BytesMut;
 
 use super::*;
 use crate::net_transport::{
-    RedisProtocol, RedisRequest, RedisResponseKind, decode_unsolicited_value,
+    RedisProtocol, RedisRequest, RedisResponseKind, decode_unsolicited_value, observation_prefix,
 };
 use crate::{Value, cmd};
 
@@ -16,6 +16,20 @@ use crate::{Value, cmd};
 pub(super) enum Control {
     Subscribe,
     Unsubscribe,
+}
+
+pub(super) struct ControlRequest {
+    command: Control,
+    prefix: Vec<u8>,
+}
+
+impl ControlRequest {
+    pub(super) fn new(command: Control) -> Self {
+        Self {
+            command,
+            prefix: observation_prefix(),
+        }
+    }
 }
 
 pub(super) struct PubSubProtocol {
@@ -114,7 +128,7 @@ impl PubSubProtocol {
 }
 
 impl SessionProtocol for PubSubProtocol {
-    type Request = Control;
+    type Request = ControlRequest;
     type Frame = EphemeralBytes;
     type Response = ();
     type Error = RedisError;
@@ -149,7 +163,12 @@ impl SessionProtocol for PubSubProtocol {
         self.handshake.decode_handshake(source, destination)
     }
 
-    fn encode(&mut self, control: Control, _token: RequestToken) -> RedisResult<EphemeralBytes> {
+    fn encode(
+        &mut self,
+        request: ControlRequest,
+        _token: RequestToken,
+    ) -> RedisResult<EphemeralBytes> {
+        let control = request.command;
         if self.pending.is_some() || self.subscribed != (control == Control::Unsubscribe) {
             return Err(protocol_error("invalid concurrent Pub/Sub control command"));
         }
@@ -158,12 +177,13 @@ impl SessionProtocol for PubSubProtocol {
             Control::Unsubscribe => "UNSUBSCRIBE",
         });
         command.arg_bytes(&self.channel);
-        let request = RedisRequest::encode(
+        let frame = RedisRequest::encode_with_prefix(
             &RedisRequest::shared_arena(),
             &command,
             RedisResponseKind::Value,
-        );
-        let frame = request.into_frame()?;
+            &request.prefix,
+        )
+        .into_frame()?;
         self.pending = Some(control);
         Ok(frame)
     }

@@ -20,7 +20,10 @@ fn encoded(parts: &[&[u8]]) -> Vec<u8> {
 
 fn subscribe(protocol: &mut PubSubProtocol) {
     let frame = protocol
-        .encode(Control::Subscribe, RequestToken::from_raw(1))
+        .encode(
+            ControlRequest::new(Control::Subscribe),
+            RequestToken::from_raw(1),
+        )
         .unwrap();
     assert_eq!(frame.as_ref(), encoded(&[b"SUBSCRIBE", b"jobs"]));
 }
@@ -55,7 +58,10 @@ fn unsubscribe_uses_the_exact_channel_and_zero_subscription_ack() {
     source.extend_from_slice(ACK).unwrap();
     assert!(protocol.decode(&mut source).unwrap().is_some());
     let frame = protocol
-        .encode(Control::Unsubscribe, RequestToken::from_raw(2))
+        .encode(
+            ControlRequest::new(Control::Unsubscribe),
+            RequestToken::from_raw(2),
+        )
         .unwrap();
     assert_eq!(frame.as_ref(), encoded(&[b"UNSUBSCRIBE", b"jobs"]));
     source

@@ -106,6 +106,18 @@ impl RedisRequest {
     where
         A: EncodeRedisArgs + ?Sized,
     {
+        Self::encode_with_prefix(arena, arguments, response, &observation_prefix())
+    }
+
+    pub(crate) fn encode_with_prefix<A>(
+        arena: &EphemeralBytesArena,
+        arguments: &A,
+        response: RedisResponseKind,
+        prefix: &[u8],
+    ) -> Self
+    where
+        A: EncodeRedisArgs + ?Sized,
+    {
         Self {
             #[cfg(feature = "metrics")]
             readonly: false,
@@ -115,7 +127,7 @@ impl RedisRequest {
             pins_connection: false,
             #[cfg(feature = "replay")]
             wire_lease: None,
-            frame: encode_frame(arena, arguments),
+            frame: encode_frame(arena, arguments, prefix),
             response,
         }
     }
@@ -190,17 +202,20 @@ impl RedisArgsSink for FrameArgs<'_> {
     }
 }
 
+pub(crate) fn observation_prefix() -> Vec<u8> {
+    #[cfg(feature = "replay-observation")]
+    return brz_replay::context::Operation::current()
+        .map(|operation| operation.redis_prefix())
+        .unwrap_or_default();
+    #[cfg(not(feature = "replay-observation"))]
+    Vec::new()
+}
+
 fn encode_frame<A: EncodeRedisArgs + ?Sized>(
     arena: &EphemeralBytesArena,
     arguments: &A,
+    prefix: &[u8],
 ) -> RedisResult<EphemeralBytes> {
-    #[cfg(feature = "replay-observation")]
-    let observation =
-        brz_replay::context::Operation::current().map(|operation| operation.redis_prefix());
-    #[cfg(feature = "replay-observation")]
-    let prefix = observation.as_deref().unwrap_or_default();
-    #[cfg(not(feature = "replay-observation"))]
-    let prefix = &[];
     let count = arguments.num_args();
     let mut measure = MeasureArgs { body_len: 0 };
     arguments.encode_args(&mut measure)?;

@@ -14,7 +14,7 @@ use tokio::sync::mpsc;
 
 use crate::net_transport::map_session_error;
 use crate::{ErrorKind, RedisError, RedisResult};
-use protocol::{Control, PubSubProtocol};
+use protocol::{Control, ControlRequest, PubSubProtocol};
 
 mod protocol;
 
@@ -147,6 +147,7 @@ impl RedisSubscription {
     }
 
     async fn control(&self, command: Control) -> RedisResult<()> {
+        let request = ControlRequest::new(command);
         #[cfg(feature = "metrics")]
         let mut attempt = None;
         let response = self
@@ -156,7 +157,7 @@ impl RedisSubscription {
                 {
                     attempt = Some(self.profile_metric.attempt(false));
                 }
-                command
+                request
             })
             .map_err(map_session_error)?;
         let result = response.await;

@@ -218,6 +218,7 @@ async fn serve(
                     let response = match args[0].as_slice() {
                         b"AUTH" if hold_auth => continue,
                         b"AUTH" | b"SELECT" => b"+OK\r\n".to_vec(),
+                        b"REPLAY.META" => continue,
                         b"SUBSCRIBE" if matches!(mode, Mode::ManualSubscribeAck) => continue,
                         b"SUBSCRIBE" => acknowledgement(b"subscribe", &args[1], 1),
                         b"UNSUBSCRIBE" if matches!(mode, Mode::ManualUnsubscribeAck) => continue,

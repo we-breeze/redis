@@ -306,3 +306,29 @@ async fn ordinary_get_and_publish_keep_their_own_connection_while_a_subscription
     assert_eq!(redis.get::<_, String>("still-usable").await.unwrap().as_deref(), Some("value"));
 }
 }
+
+#[cfg(feature = "replay-observation")]
+#[tokio::test]
+async fn subscription_metadata_follows_control_commands_across_the_transport_task() {
+    let server = Server::start(Mode::Automatic).await;
+    let redis = service(&server).await;
+    let process = brz_replay::context::process();
+
+    brz_replay::context::scope(&process, async {
+        let mut subscription = redis.subscribe(CHANNEL).await.unwrap();
+        subscription.unsubscribe().await.unwrap();
+    })
+    .await;
+
+    let id = server.subscription().await;
+    let sessions = server.sessions();
+    let commands = &sessions[id].commands;
+    assert_eq!(commands.len(), 4);
+    assert_eq!(&commands[0][0], b"REPLAY.META");
+    assert_eq!(&commands[0][1], b"-");
+    assert_eq!(commands[1], [b"SUBSCRIBE".to_vec(), CHANNEL.to_vec()]);
+    assert_eq!(&commands[2][0], b"REPLAY.META");
+    assert_eq!(commands[0][2], commands[2][2]);
+    assert_ne!(commands[0][3], commands[2][3]);
+    assert_eq!(commands[3], [b"UNSUBSCRIBE".to_vec(), CHANNEL.to_vec()]);
+}
