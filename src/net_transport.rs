@@ -194,15 +194,24 @@ fn encode_frame<A: EncodeRedisArgs + ?Sized>(
     arena: &EphemeralBytesArena,
     arguments: &A,
 ) -> RedisResult<EphemeralBytes> {
+    #[cfg(feature = "replay-observation")]
+    let observation =
+        brz_replay::context::Operation::current().map(|operation| operation.redis_prefix());
+    #[cfg(feature = "replay-observation")]
+    let prefix = observation.as_deref().unwrap_or_default();
+    #[cfg(not(feature = "replay-observation"))]
+    let prefix = &[];
     let count = arguments.num_args();
     let mut measure = MeasureArgs { body_len: 0 };
     arguments.encode_args(&mut measure)?;
-    let frame_len = 1_usize
-        .checked_add(decimal_len(count) + 2)
+    let frame_len = prefix
+        .len()
+        .checked_add(decimal_len(count) + 3)
         .and_then(|length| length.checked_add(measure.body_len))
         .ok_or_else(|| protocol_error("Redis request length overflow"))?;
 
     let mut frame = arena.alloc(frame_len);
+    frame.extend_from_slice(prefix);
     frame.extend_from_slice(b"*");
     write_usize(count, &mut frame);
     frame.extend_from_slice(b"\r\n");
@@ -762,6 +771,20 @@ mod tests {
     };
 
     use super::{RedisProtocol, RedisRequest, RedisResponse, RedisResponseKind};
+
+    #[cfg(feature = "replay-observation")]
+    #[tokio::test]
+    async fn context_metadata_shares_the_frame_with_the_command() {
+        let context = brz_replay::context::process();
+        brz_replay::context::scope(&context, async {
+            let frame = request(RedisResponseKind::Bulk).into_frame().unwrap();
+            assert!(frame.starts_with(b"*4\r\n$11\r\nREPLAY.META\r\n$1\r\n-\r\n"));
+            assert!(frame.ends_with(b"*2\r\n$3\r\nGET\r\n$3\r\nkey\r\n"));
+        })
+        .await;
+        let frame = request(RedisResponseKind::Bulk).into_frame().unwrap();
+        assert_eq!(&frame[..], b"*2\r\n$3\r\nGET\r\n$3\r\nkey\r\n");
+    }
 
     fn request(kind: RedisResponseKind) -> RedisRequest {
         let arena = RedisRequest::shared_arena();

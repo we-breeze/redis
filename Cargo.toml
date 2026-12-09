@@ -7,6 +7,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/we-breeze/redis"
 
 [dependencies]
+brz-replay = { version = "0.1.4", optional = true, features = ["context"] }
 tokio = { version = "1", features = ["net", "rt", "sync", "time", "io-util", "macros"] }
 bytes = "1"
 futures-util = "0.3"
@@ -35,6 +36,8 @@ metrics = ["dep:brz-metrics"]
 integration-tests = []
 # Give overlapping Replay operations independent FIFO sockets.
 replay = []
+# Prefix commands issued within a managed Replay context.
+replay-observation = ["dep:brz-replay"]
 slow-log = []
 
 # Deployment-specific benchmark tooling has its own workspace.
